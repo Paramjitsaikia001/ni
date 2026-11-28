@@ -166,7 +166,10 @@ export default function Interview() {
       try {
         const r = await fetch(`${API_BASE}/interview/start`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(localStorage.getItem("token") ? { Authorization: `Bearer ${localStorage.getItem("token")}` } : {}),
+          },
           body: JSON.stringify({ applicationId: id }),
         });
         const data = await r.json();
@@ -480,6 +483,7 @@ export default function Interview() {
   useEffect(() => {
     const socket = io(SOCKET_ENDPOINT, {
       transports: ["websocket", "polling"],
+      auth: { token: localStorage.getItem("token") },
     });
     socketRef.current = socket;
 

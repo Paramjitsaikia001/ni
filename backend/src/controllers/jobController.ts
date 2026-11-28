@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import Job from '../models/Job';
+import { AuthenticatedRequest } from '../middlewares/authMiddleware';
 
 // @desc    Get all jobs (Latest first)
 // @route   GET /api/jobs
@@ -35,9 +36,13 @@ export const getJobById = async (req: Request, res: Response): Promise<void> => 
 
 // @desc    Create a new job posting
 // @route   POST /api/jobs/create
-export const createJob = async (req: Request, res: Response): Promise<void> => {
+export const createJob = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const { title, description, skills, experienceLevel, expiresAt, companyDetails } = req.body;
+    if (req.user?.role !== 'recruiter') {
+      res.status(403).json({ success: false, message: 'Recruiter account required.' });
+      return;
+    }
 
     // 1. Basic Validation for AI quality
     if (!title || !description || !skills) {
@@ -57,7 +62,7 @@ export const createJob = async (req: Request, res: Response): Promise<void> => {
       expiresAt,
       companyDetails,
       // If you have auth middleware, link the job to the recruiter:
-      postedBy: (req as any).user?.id 
+      postedBy: req.user.id
     });
 
     res.status(201).json({

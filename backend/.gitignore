@@ -93,4 +93,12 @@ Thumbs.db
 /build
 
 # Uploaded resumes (temporarily stored via Multer before AI processing)
-/uploads
+/uploads/
+/upload/
+/dist/
+*.pdf
+*.mp3
+*.webm
+*.wav
+output.txt
+.DS_Store

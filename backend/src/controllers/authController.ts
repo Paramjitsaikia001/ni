@@ -3,10 +3,11 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import User from '../models/User';
 
-const generateToken = (id: string, username: string) => {
+const generateToken = (id: string, username: string, role: string) => {
+  if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not configured');
   return jwt.sign(
-    { id, username },
-    process.env.JWT_SECRET || 'fallback_secret',
+    { id, username, role },
+    process.env.JWT_SECRET,
     { expiresIn: '1d' }
   );
 };
@@ -44,7 +45,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       yearOfExperience: yearOfExperience || 0 
     });
 
-    const token = generateToken(user._id.toString(), user.username);
+    const token = generateToken(user._id.toString(), user.username, user.role);
 
     res.status(201).json({
       success: true,
@@ -53,7 +54,8 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       data: { 
         id: user._id, 
         username: user.username, 
-        fullName: user.fullName 
+        fullName: user.fullName,
+        role: user.role
       }
     });
   } catch (error: any) {
@@ -89,7 +91,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const token = generateToken(user._id.toString(), user.username);
+    const token = generateToken(user._id.toString(), user.username, user.role);
 
     res.status(200).json({
       success: true,
@@ -98,7 +100,8 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       user: { 
         id: user._id, 
         username: user.username, 
-        fullName: user.fullName 
+        fullName: user.fullName,
+        role: user.role
       }
     });
   } catch (error) {

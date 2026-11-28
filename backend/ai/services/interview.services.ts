@@ -30,9 +30,6 @@ export async function processTextAnswer(
  
   const nextQuestion = toQuestionText(interview.questions[interview.currentIndex]);
 
-  console.log("evaluation result in inveterview.services", evaluation);
-  console.log("next question in inveterview.services", nextQuestion);
-  console.log("transcript in inveterview.services", transcript);
 
   return {
     transcript,

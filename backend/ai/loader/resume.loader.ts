@@ -33,11 +33,18 @@ function normalizeRemoteResumeUrl(input: string): string {
 }
 
 async function fetchRemotePdfBuffer(url: string): Promise<Buffer> {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'res.cloudinary.com') {
+    throw new Error('Resume URL host is not allowed. Upload a resume through the application form.');
+  }
   const commonConfig = {
     responseType: "arraybuffer" as const,
     timeout: 30000,
     maxContentLength: 20 * 1024 * 1024,
     maxRedirects: 5,
+    beforeRedirect: (options) => {
+      if (options.protocol !== 'https:' || options.hostname !== 'res.cloudinary.com') throw new Error('Resume redirect host is not allowed');
+    },
     validateStatus: () => true,
   };
 

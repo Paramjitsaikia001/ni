@@ -241,18 +241,16 @@ export default function Apply() {
     try {
       const body = new FormData();
       body.append("jobId", id!);
-      // include user id from local storage as candidateID
-      const stored = localStorage.getItem("user");
-      const candidateID = stored ? JSON.parse(stored).id : null;
-      if (!candidateID) {
+      const token = localStorage.getItem("token");
+      if (!token) {
         throw new Error("User not logged in");
       }
-      body.append("candidateID", candidateID);
       body.append("yearsOfExperience", form.yearsOfExperience);
       body.append("resume", resume!, "resume.pdf");
 
       const res = await fetch(`${BACKEND}/applications/apply`, {
         method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
         body,
       });
 

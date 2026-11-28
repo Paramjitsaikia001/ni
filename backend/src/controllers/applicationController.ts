@@ -1,20 +1,22 @@
-import { Request, Response } from "express";
+import { Response } from "express";
 import {Application} from "../models/Application";
 import Job from "../models/Job";
 import User from "../models/User";
 import { uploadResumeToCloudinary } from "../services/cloudinary";
 import { loadResumeFromBuffer } from "../../ai/loader/resume.loader";
+import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 
-export const applyForJob = async (req: Request, res: Response): Promise<void> => {
+export const applyForJob = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { jobId, candidateID, resumeUrl } = req.body;
+    const { jobId } = req.body;
+    const candidateID = req.user?.id;
 
     const file =
       (req as any).file ??
       (((req as any).files as Express.Multer.File[] | undefined)?.[0] ?? null);
 
-    if (!resumeUrl && !file) {
-      res.status(400).json({ success: false, message: "Provide either resume file or resumeUrl" });
+    if (!file) {
+      res.status(400).json({ success: false, message: "Provide a PDF resume file" });
       return;
     }
 
@@ -34,21 +36,18 @@ export const applyForJob = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
+    if (file.mimetype !== 'application/pdf' || !file.buffer.subarray(0, 5).equals(Buffer.from('%PDF-'))) {
+      res.status(400).json({ success: false, message: 'Uploaded file is not a valid PDF' });
+      return;
+    }
+
     const job = await Job.findById(jobId);
     if (!job) {
       res.status(404).json({ success: false, message: "Job not found" });
       return;
     }
 
-    let persistedResumeUrl = "";
-    if (typeof resumeUrl === "string" && /^https?:\/\//i.test(resumeUrl.trim())) {
-      persistedResumeUrl = resumeUrl.trim();
-    } else if (file) {
-      persistedResumeUrl = await uploadResumeToCloudinary(file);
-    } else {
-      res.status(400).json({ success: false, message: "Invalid resumeUrl" });
-      return;
-    }
+    const persistedResumeUrl = await uploadResumeToCloudinary(file);
 
     const firstQuestion =
       "Tell me about your background and why you applied for this role.";
@@ -84,7 +83,7 @@ export const applyForJob = async (req: Request, res: Response): Promise<void> =>
 };
 
 export const getApplicationDetails = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   try {
@@ -94,6 +93,14 @@ export const getApplicationDetails = async (
 
     if (!application) {
       res.status(404).json({ success: false, message: "Application not found" });
+      return;
+    }
+    const job = application.jobId as any;
+    const ownsApplication = req.user?.role === 'candidate'
+      ? application.candidateDetails.toString() === req.user.id
+      : req.user?.role === 'recruiter' && job?.postedBy?.toString() === req.user.id;
+    if (!ownsApplication) {
+      res.status(403).json({ success: false, message: "Forbidden" });
       return;
     }
 

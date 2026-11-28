@@ -9,6 +9,7 @@ export interface IUser extends Document {
     yearOfExperience: number;
 
   resumeUrl?: string;
+  role: 'candidate' | 'recruiter';
   createdAt: Date;
   updatedAt: Date;
 }
@@ -21,7 +22,8 @@ const UserSchema: Schema = new Schema({
   fullName: { type: String, required: true },
   phone: { type: String, required: false },
   yearOfExperience: { type: Number, default: 0 }, 
-  resumeUrl: { type: String, required: false }
+  resumeUrl: { type: String, required: false },
+  role: { type: String, enum: ['candidate', 'recruiter'], default: 'candidate', required: true }
 }, { timestamps: true });
 
 export default mongoose.model<IUser>('User', UserSchema);

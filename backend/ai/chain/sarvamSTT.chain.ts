@@ -82,7 +82,6 @@ async function postToSarvam(fileInput: string | Buffer, mimeType: string): Promi
         );
 
         const transcript = extractTranscript(response.data);
-        console.log("Sarvam STT:", transcript);
         if (!transcript) {
             try {
                 console.warn("Sarvam STT empty transcript response keys:", Object.keys(response.data || {}));

@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 
 export interface AuthenticatedRequest extends Request {
-  user?: any;
+  user?: { id: string; username: string; role?: string };
 }
 
 export const protect = async (
@@ -10,6 +10,10 @@ export const protect = async (
   res: Response, 
   next: NextFunction
 ): Promise<void> => {
+  if (!process.env.JWT_SECRET) {
+    res.status(503).json({ success: false, message: 'Authentication is not configured.' });
+    return;
+  }
   let token: string | undefined;
 
   if (req.headers.authorization?.startsWith('Bearer')) {
@@ -18,10 +22,11 @@ export const protect = async (
 
       const decoded = jwt.verify(
         token, 
-        process.env.JWT_SECRET || 'fallback_secret'
+        process.env.JWT_SECRET
       );
 
-      req.user = decoded;
+      if (!decoded || typeof decoded !== 'object' || typeof decoded.id !== 'string') throw new Error('Invalid token payload');
+      req.user = decoded as AuthenticatedRequest['user'];
       
       return next(); 
     } catch (error) {

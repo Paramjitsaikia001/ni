@@ -1,11 +1,11 @@
 import { Server, Socket } from 'socket.io';
 import { Interview } from '../models/Interview';
+import { Application } from '../models/Application';
+import jwt from 'jsonwebtoken';
 import { processTextAnswer } from '../../ai/services/interview.services';
 import { sarvamTTS } from '../../ai/chain/sarvamTTS.chain';
 import { speechToText } from '../../ai/chain/sarvamSTT.chain';
 import { SarvamAIClient } from 'sarvamai';
-import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
 
 const toQuestionText = (q: unknown): string => {
@@ -24,6 +24,19 @@ const toQuestionText = (q: unknown): string => {
  * This follows the LLM -> TTS -> User -> STT -> LLM flow.
  */
 export const setupInterviewSocket = (io: Server) => {
+
+  io.use((socket, next) => {
+    const token = socket.handshake.auth?.token;
+    if (typeof token !== 'string' || !process.env.JWT_SECRET) return next(new Error('Unauthorized'));
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      if (!decoded || typeof decoded !== 'object' || typeof decoded.id !== 'string') return next(new Error('Unauthorized'));
+      socket.data.user = { id: decoded.id, role: decoded.role };
+      next();
+    } catch {
+      next(new Error('Unauthorized'));
+    }
+  });
 
   const sarvamClient = new SarvamAIClient({
     apiSubscriptionKey: process.env.SARVAM_API_KEY!,
@@ -54,6 +67,7 @@ export const setupInterviewSocket = (io: Server) => {
 
     // Real-time REST-based STT buffering state per socket
     let audioChunks: Buffer[] = [];
+    let audioChunksBytes = 0;
     let bufferedMimeType = "audio/webm";
     let lastProcessTime = Date.now();
     let partialTranscript = "";
@@ -187,7 +201,10 @@ export const setupInterviewSocket = (io: Server) => {
     // 1. Join a specific interview session
     socket.on('join_interview', async (rawId: string) => {
       // rawId may be interviewId or applicationId; resolve to interview doc
-      socket.join(rawId);
+      if (typeof rawId !== 'string' || !/^[a-f\d]{24}$/i.test(rawId)) {
+        socket.emit('ai_error', { message: 'Invalid interview id' });
+        return;
+      }
       if (useSarvamStreaming) {
         try {
           await initSarvamSocket();
@@ -204,6 +221,20 @@ export const setupInterviewSocket = (io: Server) => {
         // maybe caller passed applicationId
         interviewDoc = await Interview.findOne({ applicationId: rawId });
       }
+
+      const application = await Application.findById(interviewDoc.applicationId)
+        .select('candidateDetails')
+        .populate({ path: 'jobId', select: 'postedBy' });
+      const jobOwner = (application?.jobId as any)?.postedBy?.toString();
+      const ownsInterview = socket.data.user.role === 'candidate'
+        ? application?.candidateDetails.toString() === socket.data.user.id
+        : socket.data.user.role === 'recruiter' && jobOwner === socket.data.user.id;
+      if (!application || !ownsInterview) {
+        socket.emit('ai_error', { message: 'Forbidden' });
+        return;
+      }
+      socket.data.interviewId = String(interviewDoc._id);
+      socket.join(String(interviewDoc._id));
 
       if (!interviewDoc) {
         socket.emit("ai_error", { message: "Interview not found" });
@@ -228,11 +259,18 @@ export const setupInterviewSocket = (io: Server) => {
 
     socket.on("audio_chunk", async (data: { interviewId: string; audio: string; mimeType?: string }) => {
       const { interviewId, audio, mimeType } = data;
-      if (!interviewId || !audio) return;
+      if (!interviewId || socket.data.interviewId !== String(interviewId) || typeof audio !== 'string') return;
 
       // ✅ Only store chunks (no STT processing here)
       const chunkBuffer = Buffer.from(audio, "base64");
+      if (audioChunksBytes + chunkBuffer.length > 1_000_000) {
+        audioChunks = [];
+        audioChunksBytes = 0;
+        socket.emit('stt_error', { error: 'Audio payload exceeds the session limit' });
+        return;
+      }
       audioChunks.push(chunkBuffer);
+      audioChunksBytes += chunkBuffer.length;
       if (mimeType) {
         bufferedMimeType = mimeType;
       }
@@ -240,7 +278,7 @@ export const setupInterviewSocket = (io: Server) => {
 
     socket.on("final_answer", async (data: { interviewId: string; audioBase64?: string; mimeType?: string }) => {
       const { interviewId, audioBase64, mimeType } = data;
-      if (!interviewId) {
+      if (!interviewId || socket.data.interviewId !== String(interviewId) || (audioBase64 && audioBase64.length > 1_000_000)) {
         socket.emit("stt_error", { error: "Missing interviewId for final_answer" });
         return;
       }
@@ -252,6 +290,7 @@ export const setupInterviewSocket = (io: Server) => {
         const finalMimeType = mimeType || bufferedMimeType || "audio/webm";
         const finalAudioHash = crypto.createHash("sha256").update(finalBuffer).digest("hex");
         audioChunks = [];
+        audioChunksBytes = 0;
         bufferedMimeType = "audio/webm";
         console.log("Final STT payload", { bytes: finalBuffer.length, mimeType: finalMimeType, socketId: socket.id });
 
@@ -291,6 +330,10 @@ export const setupInterviewSocket = (io: Server) => {
       'send_answer',
       async (data: { interviewId: string; answer?: string; transcript?: string; audioBase64?: string; mimeType?: string }) => {
         const { interviewId, audioBase64, mimeType } = data;
+        if (!interviewId || socket.data.interviewId !== String(interviewId) || (audioBase64 && audioBase64.length > 1_000_000)) {
+          socket.emit('ai_error', { message: 'Unauthorized or invalid interview payload' });
+          return;
+        }
         let transcript = data.transcript || data.answer || "";
 
         try {
@@ -301,30 +344,17 @@ export const setupInterviewSocket = (io: Server) => {
               const buffer = Buffer.from(audioBase64, 'base64');
               const audioHash = crypto.createHash("sha256").update(buffer).digest("hex");
 
-              // Save audio to uploads/user-ans/
-              const ext = (mimeType || "audio/webm").includes("mp3") ? "mp3" : (mimeType || "").includes("wav") ? "wav" : "webm";
-              const ansDir = path.join(process.cwd(), 'uploads', 'user-ans');
-              if (!fs.existsSync(ansDir)) {
-                fs.mkdirSync(ansDir, { recursive: true });
-              }
-              const filename = `ans_${interviewId}_${Date.now()}.${ext}`;
-              fs.writeFileSync(path.join(ansDir, filename), buffer);
-              console.log(`💾 Saved user audio answer to: uploads/user-ans/${filename}`);
-
               const canReuseFinalStt = !!lastFinalStt && lastFinalStt.audioHash === audioHash;
               const canAwaitPendingFinalStt = !!pendingFinalStt && pendingFinalStt.audioHash === audioHash;
               if (canReuseFinalStt) {
                 transcript = lastFinalStt?.transcript || transcript;
-                console.log("♻️ Reused final_answer STT result for send_answer");
               } else if (canAwaitPendingFinalStt) {
                 const pendingText = await pendingFinalStt!.promise;
                 transcript = pendingText || transcript;
-                console.log("⏳ Awaited pending final_answer STT result for send_answer");
               } else if (!transcript || transcript.trim().length === 0) {
                 const sttText = await speechToText(buffer, mimeType || "audio/webm");
                 if (sttText) {
                   transcript = sttText;
-                  console.log(`🎙️  STT Transcript: "${sttText}"`);
                 }
               }
             } catch (err) {
@@ -385,12 +415,6 @@ export const setupInterviewSocket = (io: Server) => {
 
           const result = await processTextAnswer(currentQuestionText, interviewState, transcript);
 
-          console.log(`\n==================== AI EVALUATION ====================`);
-          console.log(`Question: ${currentQuestionText}`);
-          console.log(`Candidate Answer: ${transcript}`);
-          console.log(`Answer Score: ${result.score}/10`);
-          console.log(`Feedback: ${result.feedback}`);
-          console.log(`=======================================================\n`);
 
           const question = interviewDoc.questions[currentIndex];
           interviewDoc.answers.push({
@@ -406,25 +430,15 @@ export const setupInterviewSocket = (io: Server) => {
           const isCompleted = currentIndex + 1 >= interviewDoc.questions.length;
 
           await interviewDoc.save();
+          if (isCompleted) {
+            const application = await Application.findById(interviewDoc.applicationId);
+            if (application) {
+              application.status = 'Completed';
+              await application.save();
+            }
+          }
 
                     // 🔍 Debug: Log the latest saved interview result
-          console.log("\n🧾 Latest Interview Saved:");
-          console.log(JSON.stringify({
-            interviewId: interviewDoc._id,
-            totalQuestions: interviewDoc.questions.length,
-            totalAnswers: interviewDoc.answers.length,
-            answers: interviewDoc.answers.map((ans, i) => ({
-              qNo: i + 1,
-              question: ans.question,
-              answer: ans.transcript,
-              score: ans.score,
-              feedback: ans.feedback
-            })),
-            averageScore:
-              interviewDoc.finalScores.reduce((a, b) => a + b, 0) /
-              (interviewDoc.finalScores.length || 1)
-          }, null, 2));
-          console.log("=========================================\n");
 
 
           const nextIndex = currentIndex + 1;

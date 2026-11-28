@@ -19,15 +19,14 @@ export async function uploadResumeToCloudinary(file: Express.Multer.File): Promi
   const folder = process.env.CLOUDINARY_RESUME_FOLDER || "hiregine/resumes";
 
   const timestamp = Math.floor(Date.now() / 1000);
-  const signaturePayload = `access_mode=public&folder=${folder}&timestamp=${timestamp}&type=upload${apiSecret}`;
+  const signaturePayload = `folder=${folder}&timestamp=${timestamp}&type=authenticated${apiSecret}`;
   const signature = crypto.createHash("sha1").update(signaturePayload).digest("hex");
 
   const form = new FormData();
   form.append("api_key", apiKey);
   form.append("timestamp", String(timestamp));
   form.append("folder", folder);
-  form.append("type", "upload");
-  form.append("access_mode", "public");
+  form.append("type", "authenticated");
   form.append("signature", signature);
   form.append(
     "file",

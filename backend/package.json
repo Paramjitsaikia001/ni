@@ -2,13 +2,13 @@
   "name": "hiregine_backend",
   "version": "1.0.0",
   "description": "AI Interviewer Bot Backend",
-  "main": "server.ts",
+  "main": "dist/server.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "seed": "ts-node-dev src/scripts/seedJobs.ts",
-    "test": "echo \"No tests yet\""
+    "test": "node -e \"console.error('Backend automated tests are not implemented yet'); process.exit(1)\""
   },
   "keywords": [
     "node",

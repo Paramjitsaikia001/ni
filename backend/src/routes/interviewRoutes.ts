@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { protect } from '../middlewares/authMiddleware';
 import { 
   getAllInterviewResult,
   startInterview,
@@ -11,7 +12,7 @@ const router: Router = Router();
  * @desc    Initialize the interview and get the 1st AI question
  * @access  Public (Candidate)
  */
-router.post('/start', startInterview);
-router.get("/", getAllInterviewResult);
+router.post('/start', protect, startInterview);
+router.get('/:id', protect, getAllInterviewResult);
 
 export default router;

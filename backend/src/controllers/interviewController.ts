@@ -1,4 +1,5 @@
-import { Request, Response } from 'express';
+import { Response } from 'express';
+import { AuthenticatedRequest } from '../middlewares/authMiddleware';
 import fs from 'fs';
 import path from 'path';
 import {Application} from '../models/Application';
@@ -10,7 +11,7 @@ import User from '../models/User';
 import { startInterview as startTextInterview } from '../../ai/services/interview.services';
 
 
-export const startInterview = async (req: Request, res: Response): Promise<void> => {
+export const startInterview = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     // applicationId may be sent in body or params
     const applicationId = req.body.applicationId || req.params.applicationId;
@@ -18,6 +19,14 @@ export const startInterview = async (req: Request, res: Response): Promise<void>
     const application = await Application.findById(applicationId).populate('jobId');
     if (!application || !application.jobId) {
       res.status(404).json({ success: false, message: 'Application or Job not found' });
+      return;
+    }
+    const job = application.jobId as any;
+    const ownsApplication = req.user?.role === 'candidate'
+      ? application.candidateDetails.toString() === req.user.id
+      : req.user?.role === 'recruiter' && job?.postedBy?.toString() === req.user.id;
+    if (!ownsApplication) {
+      res.status(403).json({ success: false, message: 'Forbidden' });
       return;
     }
 
@@ -82,13 +91,6 @@ export const startInterview = async (req: Request, res: Response): Promise<void>
       jobdetails.description as string
     );
 
-    console.log("\n==================== PARSED RESUME ====================");
-    console.log(JSON.stringify(setupData.parsedResume, null, 2));
-    console.log("\n==================== PARSED JOB DESC ====================");
-    console.log(JSON.stringify(setupData.parsedJobDescription, null, 2));
-    console.log("\n==================== GENERATED QUESTIONS ====================");
-    console.log(JSON.stringify(setupData.questions, null, 2));
-    console.log("=========================================================\n");
 
     const questions: string[] = Array.isArray(setupData.questions) ? setupData.questions : [];
 
@@ -105,6 +107,9 @@ export const startInterview = async (req: Request, res: Response): Promise<void>
       finalScores: [],
       finalFeedbacks: []
     });
+    application.interviewData = interviewDoc._id as any;
+    application.status = 'Interviewing';
+    await application.save();
 
     // Get the first question; browser will handle TTS
     const interviewState = {
@@ -128,15 +133,20 @@ export const startInterview = async (req: Request, res: Response): Promise<void>
 };
 
 
-export const getAllInterviewResult = async (req:Request, res:Response) => {
+export const getAllInterviewResult = async (req: AuthenticatedRequest, res:Response) => {
   try {
     const { id } = req.params;
 
-    const interview = await Interview;
+    const interview = await Interview.findById(req.params.id).populate({ path: 'applicationId', populate: { path: 'jobId', select: 'postedBy' } });
 
     if (!interview) {
       return res.status(404).json({ message: "Interview not found" });
     }
+    const application = interview.applicationId as any;
+    const ownsApplication = req.user?.role === 'candidate'
+      ? application.candidateDetails.toString() === req.user.id
+      : req.user?.role === 'recruiter' && application.jobId?.postedBy?.toString() === req.user.id;
+    if (!ownsApplication) return res.status(403).json({ message: 'Forbidden' });
 
     // // clean output
     // const result = {
