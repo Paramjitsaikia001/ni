@@ -1,101 +1,129 @@
-// Fixed the base URL to include /api once
+import type {
+  PracticeAnswerRecord,
+  PracticeCapabilities,
+  PracticeSession,
+} from "../types/practice";
 
-export const API_BASE = import.meta.env.VITE_BACKEND_ENDPOINT;
+function isLocalLoopbackUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
 
-function getAuthHeaders(): HeadersInit {
-  const token = localStorage.getItem("token");
+export function resolveApiBase(): string {
+  const configured = import.meta.env.VITE_BACKEND_ENDPOINT?.trim();
+  if (!configured) return "/api";
+  if (isLocalLoopbackUrl(configured)) return "/api";
+  return configured.replace(/\/+$/, "");
+}
+
+export function resolveSocketEndpoint(): string {
+  const configured = import.meta.env.VITE_BACKEND_SOCKET?.trim();
+  if (!configured || isLocalLoopbackUrl(configured)) {
+    return window.location.origin;
+  }
+  return configured.replace(/\/+$/, "");
+}
+
+export const API_BASE = resolveApiBase();
+
+async function parseJsonResponse<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  try {
+    data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    throw new Error(`Server returned an unexpected response (${res.status}).`);
+  }
+  if (!res.ok || data?.success === false) {
+    const msg = typeof data?.message === "string" ? data.message : undefined;
+    throw new Error(msg || `Request failed (${res.status}).`);
+  }
+  return data as T;
+}
+
+export async function fetchCapabilities(): Promise<PracticeCapabilities> {
+  const res = await fetch(`${API_BASE}/practice/capabilities`);
+  const data = await parseJsonResponse<{
+    geminiConfigured: boolean;
+    sarvamConfigured: boolean;
+  }>(res);
   return {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    geminiConfigured: Boolean(data.geminiConfigured),
+    sarvamConfigured: Boolean(data.sarvamConfigured),
   };
 }
 
-export interface Job {
-  _id: string;
-  title: string;
-  description: string;
-  skills: string[];
-  experienceLevel: string;
-  companyDetails: string;
-  expiresAt: string;
-  postedBy: string;
-  createdAt?: string;
+export async function extractJobDescriptionFile(
+  file: File
+): Promise<{ fileName: string; text: string }> {
+  const body = new FormData();
+  body.append("file", file);
+
+  const res = await fetch(`${API_BASE}/practice/extract-jd`, {
+    method: "POST",
+    body,
+  });
+
+  const data = await parseJsonResponse<{ fileName: string; text: string }>(res);
+  return { fileName: data.fileName, text: data.text };
 }
 
-export interface CreateJobPayload {
-  title: string;
-  description: string;
-  skills: string[];
-  experienceLevel: string;
-  companyDetails: string;
-  expiresAt: string;
+export async function startPracticeSession(formData: FormData): Promise<PracticeSession> {
+  const res = await fetch(`${API_BASE}/practice/start`, {
+    method: "POST",
+    body: formData,
+  });
+
+  const data = await parseJsonResponse<{ session: PracticeSession }>(res);
+  return data.session;
 }
 
-interface ApiResponse<T> {
-  success: boolean;
-  message?: string;
-  count?: number;
-  data: T;
+export async function fetchPracticeSession(id: string): Promise<PracticeSession> {
+  const res = await fetch(`${API_BASE}/practice/${encodeURIComponent(id)}`);
+  const data = await parseJsonResponse<{ session: PracticeSession }>(res);
+  return data.session;
 }
 
-// --- Auth Functions ---
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function registerUser(data: any) {
-  const res = await fetch(`${API_BASE}/auth/register`, {
+export async function restorePracticeSessionOnServer(
+  session: PracticeSession
+): Promise<PracticeSession> {
+  const res = await fetch(`${API_BASE}/practice/${encodeURIComponent(session.id)}/restore`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+    body: JSON.stringify({ session }),
   });
-  if (!res.ok) {
-    const errorData = await res.json();
-    throw new Error(errorData.message || "Registration failed");
-  }
-  return res.json();
+  const data = await parseJsonResponse<{ session: PracticeSession }>(res);
+  return data.session;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function loginUser(data: any) {
-  const res = await fetch(`${API_BASE}/auth/login`, {
+export async function submitPracticeAnswerRest(
+  id: string,
+  payload: { answer?: string; audioBase64?: string; mimeType?: string }
+): Promise<{
+  answerRecord?: PracticeAnswerRecord;
+  nextQuestion: string | null;
+  endMessage: string | null;
+  isCompleted: boolean;
+  feedbackAudio?: string;
+  questionAudio?: string;
+  session: PracticeSession;
+}> {
+  const res = await fetch(`${API_BASE}/practice/${encodeURIComponent(id)}/answer`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+    body: JSON.stringify(payload),
   });
-  if (!res.ok) {
-    const errorData = await res.json();
-    throw new Error(errorData.message || "Login failed");
-  }
-  return res.json();
+  return parseJsonResponse(res);
 }
 
-// --- Job Functions ---
-
-export async function fetchJobs(): Promise<Job[]> {
-  // FIXED: Removed the extra "/api" from the string
-  const res = await fetch(`${API_BASE}/jobs`, {
-    headers: getAuthHeaders(),
-  });
-  if (!res.ok) throw new Error("Failed to fetch jobs");
-  const payload: ApiResponse<Job[]> = await res.json();
-  return payload.data;
-}
-
-export async function fetchJob(id: string): Promise<Job> {
-  const res = await fetch(`${API_BASE}/jobs/${id}`, {
-    headers: getAuthHeaders(),
-  });
-  if (!res.ok) throw new Error("Failed to fetch job");
-  const payload: ApiResponse<Job> = await res.json();
-  return payload.data;
-}
-
-export async function createJob(data: CreateJobPayload): Promise<Job> {
-  const res = await fetch(`${API_BASE}/jobs`, {
+export async function completePracticeSessionRest(id: string): Promise<PracticeSession> {
+  const res = await fetch(`${API_BASE}/practice/${encodeURIComponent(id)}/complete`, {
     method: "POST",
-    headers: getAuthHeaders(),
-    body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error("Failed to create job");
-  const result = await res.json();
-  return result.data;
+  const data = await parseJsonResponse<{ session: PracticeSession }>(res);
+  return data.session;
 }

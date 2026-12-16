@@ -1,48 +1,67 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 
-const Navbar = ({isLoggedIn}: {isLoggedIn?: boolean}) => {
+const Navbar = () => {
   const [solid, setSolid] = useState(false);
-  const navRef = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
 
   useEffect(() => {
-    const onScroll = () => setSolid(window.scrollY > 60);
+    const onScroll = () => setSolid(window.scrollY > 40);
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   return (
-    <nav
-      ref={navRef}
-      className={`fixed top-0 left-0 right-0 z-11 transition-all duration-400 ${
-        solid
-          ? "bg-ink/92 backdrop-blur-md py-3.5 shadow-[0_1px_0_hsl(var(--border))]"
+    <header
+      className={`fixed top-0 left-0 right-0 z-30 transition-all duration-200 ${
+        solid || pathname !== "/"
+          ? "bg-background/90 backdrop-blur-md border-b border-border py-3.5"
           : "py-5"
       }`}
     >
-      <div className="apex-container">
-        <div className="flex items-center justify-between">
-          <a href="/" className="flex items-center gap-2.5 font-head text-[1.4rem] font-bold text-secondary-foreground tracking-tight">
-            <div className="w-8.5 h-8.5 bg-primary rounded-lg grid place-items-center">
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                <path d="M9 2L16 6.5V11.5L9 16L2 11.5V6.5L9 2Z" fill="hsl(var(--ink))" />
-              </svg>
-            </div>
-            HireGenie
+      <div className="apex-container flex items-center justify-between gap-8">
+        <Link
+          to="/"
+          className="font-head text-[1.45rem] text-secondary-foreground tracking-tight whitespace-nowrap shrink-0"
+        >
+          HireGenie
+        </Link>
+
+        <nav className="hidden md:flex items-center gap-8 text-[0.9rem] font-medium text-muted-foreground">
+          <Link
+            to="/practice"
+            className={`whitespace-nowrap shrink-0 transition-colors hover:text-secondary-foreground ${
+              pathname === "/practice" ? "text-secondary-foreground" : ""
+            }`}
+          >
+            Practice
+          </Link>
+          <a
+            href="/#how"
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-secondary-foreground"
+          >
+            How It Works
           </a>
-          <div className="hidden md:flex items-center gap-9">
-            <a href="/jobs" className="text-[.88rem] font-medium text-muted-foreground hover:text-secondary-foreground transition-colors">Jobs</a>
-            <a href="#how" className="text-[.88rem] font-medium text-muted-foreground hover:text-secondary-foreground transition-colors">How It Works</a>
-            <a href="#testimonials" className="text-[.88rem] font-medium text-muted-foreground hover:text-secondary-foreground transition-colors">Stories</a>
-          </div>
-          <div className="flex items-center gap-3.5">
-            <a href="/login" className={`text-[.88rem] font-medium text-foreground hover:text-primary transition-colors hidden ${isLoggedIn ? "sm:hidden" : "sm:block"}`}>Login</a>
-            <a href="/jobs/create" className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-[.82rem] font-semibold shadow-[0_4px_20px_hsl(var(--gold)/0.35)] hover:-translate-y-0.5 transition-transform">
-              Post a Job
-            </a>
-          </div>
+          <Link
+            to="/history"
+            className={`whitespace-nowrap shrink-0 transition-colors hover:text-secondary-foreground ${
+              pathname === "/history" ? "text-secondary-foreground" : ""
+            }`}
+          >
+            History
+          </Link>
+        </nav>
+
+        <div className="flex items-center shrink-0">
+          <Link
+            to="/practice"
+            className="inline-flex items-center px-4 py-2 rounded-lg bg-primary text-primary-foreground text-[0.82rem] font-semibold whitespace-nowrap shrink-0 transition-transform duration-200 hover:-translate-y-0.5"
+          >
+            Start Practice
+          </Link>
         </div>
       </div>
-    </nav>
+    </header>
   );
 };
 

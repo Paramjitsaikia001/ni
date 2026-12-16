@@ -1,74 +1,115 @@
-import express, { Application, Request, Response } from 'express';
-import http from 'http';
-import { Server } from 'socket.io';
-import cors from 'cors';
-import dotenv from 'dotenv';
-import path from 'path';
+import express, { Application, NextFunction, Request, Response } from "express";
+import http from "http";
+import { Server } from "socket.io";
+import cors from "cors";
+import dotenv from "dotenv";
+import path from "path";
+import fs from "fs";
+import multer from "multer";
 
-import connectDB from './src/config/db';
-
-import applicationRoutes from './src/routes/applicationRoutes';
-import authRoutes from './src/routes/authRoutes';
-import jobRoutes from './src/routes/jobRoutes';
-import interviewRoutes from './src/routes/interviewRoutes';
-
-import { setupInterviewSocket } from './src/sockets/interviewSocket';
+import practiceRoutes from "./src/routes/practiceRoutes";
+import { setupInterviewSocket } from "./src/sockets/interviewSocket";
+import { isGeminiConfigured } from "./ai/config/gemini.config";
+import { isSarvamConfigured } from "./src/services/practiceStore";
 
 dotenv.config();
 
-const requiredEnv = ['MONGO_URI', 'JWT_SECRET', 'GOOGLE_API_KEY', 'SARVAM_API_KEY', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'];
-for (const name of requiredEnv) {
-  if (!process.env[name]?.trim()) throw new Error(`Required environment variable ${name} is missing`);
+if (!isGeminiConfigured()) {
+  console.warn(
+    "[HireGenie] GEMINI_API_KEY is not set — AI interview generation & evaluation require a Gemini API key."
+  );
 }
-if (process.env.NODE_ENV === 'production' && process.env.JWT_SECRET!.length < 32) {
-  throw new Error('JWT_SECRET must be at least 32 characters in production');
+if (!isSarvamConfigured()) {
+  console.info(
+    "[HireGenie] SARVAM_API_KEY is not set — using browser Web Speech & text input fallback."
+  );
 }
 
 const app: Application = express();
-const PORT = Number(process.env.PORT || 30000);
-const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map((value) => value.trim()).filter(Boolean);
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
 
+const PORT = Number(process.env.PORT || 3000);
+const HOST = "0.0.0.0";
+const allowedOrigins = process.env.CORS_ORIGINS
+  ? process.env.CORS_ORIGINS.split(",").map((value) => value.trim()).filter(Boolean)
+  : null;
+const corsOrigin = allowedOrigins && allowedOrigins.length > 0 ? allowedOrigins : true;
 
-app.use(cors({ origin: allowedOrigins }));
-app.use(express.json({ limit: '256kb' }));
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self)");
+  next();
+});
 
+app.use(cors({ origin: corsOrigin, credentials: false }));
+app.use(express.json({ limit: "2mb" }));
 
-// Serve generated interview audio files (questions + feedback)
-app.use('/upload', express.static(path.join(process.cwd(), 'upload')));
+app.use("/api/practice", practiceRoutes);
 
-app.use('/api/auth', authRoutes);         
-app.use('/api/jobs', jobRoutes);         
-app.use('/api/applications', applicationRoutes); 
-app.use('/api/interview', interviewRoutes);
-
-
-app.get('/api/health', (req: Request, res: Response) => {
-  res.status(200).json({ 
-    success: true, 
-    message: 'HireGine API is running.'
+app.get("/api/health", (_req: Request, res: Response) => {
+  res.status(200).json({
+    success: true,
+    message: "HireGenie Practice Studio API is running.",
+    geminiConfigured: isGeminiConfigured(),
+    sarvamConfigured: isSarvamConfigured(),
   });
+});
+
+// Serve built React frontend from frontend/dist
+const frontendDist = path.resolve(process.cwd(), "frontend", "dist");
+if (fs.existsSync(frontendDist)) {
+  app.use(
+    express.static(frontendDist, {
+      maxAge: "1h",
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith(".html")) {
+          res.setHeader("Cache-Control", "no-cache");
+        }
+      },
+    })
+  );
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (
+      req.method === "GET" &&
+      !req.path.startsWith("/api") &&
+      !req.path.startsWith("/socket.io")
+    ) {
+      return res.sendFile(path.join(frontendDist, "index.html"));
+    }
+    next();
+  });
+}
+
+// Multer & API error handler
+app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+  const msg = err?.message || "";
+  if (
+    msg.includes("Resume must be") ||
+    msg.includes("Job description file must be")
+  ) {
+    return res.status(400).json({ success: false, message: msg });
+  }
+  console.error("Unhandled server error:", err);
+  return res.status(500).json({ success: false, message: "Request failed. Please try again." });
 });
 
 const server = http.createServer(app);
 const io = new Server(server, {
   maxHttpBufferSize: 1e6,
   cors: {
-    origin: allowedOrigins,
+    origin: corsOrigin,
     methods: ["GET", "POST"],
-    credentials: true
-  }
+    credentials: false,
+  },
 });
 
 setupInterviewSocket(io);
 
-connectDB().then(() => server.listen(PORT, () => {
-  console.log(`
-  🚀 Server is running on http://localhost:${PORT}
-  📁 Resumes: http://localhost:${PORT}/uploads
-  📡 WebSockets: Enabled
-  🧠 AI Pipeline: Gemini 1.5 Flash Active
-  `);
-})).catch((error) => {
-  console.error('Database startup failed:', error);
-  process.exit(1);
+server.listen(PORT, HOST, () => {
+  console.log(`HireGenie Practice Studio running on http://${HOST}:${PORT}`);
 });

@@ -1,0 +1,18 @@
+{
+  "name": "hiregenie",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "npm run build --workspace=frontend && tsx backend/server.ts",
+    "build": "npm run build --workspace=frontend && npm run build --workspace=hiregine_backend",
+    "start": "tsx backend/server.ts",
+    "lint": "npm run lint --workspace=frontend"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2"
+  }
+}

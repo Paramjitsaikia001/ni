@@ -1,65 +1,43 @@
-# HireGine
+# HireGenie
 
-HireGine is an experimental AI-assisted job application and interview application. It includes job listings, candidate applications with PDF resumes, AI-generated interview questions, speech transcription, spoken prompts, and interview feedback.
+HireGenie is an open-source, zero-login AI mock interview practice studio. Fork the repository, upload your own Job Description (paste text or upload a `.pdf` / `.txt` file) and Resume PDF, and practice a tailored 5-question interview in voice or text mode.
 
-> **Status:** early-stage project. This repository is not production-ready. Do not use it with real candidate data or expose it to the public internet without a security and privacy review.
+## Features
 
-## Architecture
+- **Zero Login & Zero Database Setup**: Runs out of the box with an in-memory session store and browser `localStorage` debrief history.
+- **Custom Job Description + Resume PDF**: Paste any JD or upload a `.pdf` / `.txt` / `.md` file alongside your resume PDF.
+- **Tailored AI Questioning & Evaluation**: Powered by Google Gemini (`@google/genai`) to generate 5 role-specific questions and score each answer (`1–10`) with concise feedback.
+- **Automatic Voice & Text Fallbacks**: Supports Sarvam AI neural TTS/STT when `SARVAM_API_KEY` is provided, and automatically falls back to browser Web Speech synthesis/recognition plus an always-available text answer composer when only `GEMINI_API_KEY` is set.
 
-- `frontend/`: React 19, TypeScript, Vite, React Router, and React Query.
-- `backend/`: Express 5 REST API, Socket.IO interview server, TypeScript, and Mongoose.
-- MongoDB stores users, job postings, applications, questions, answers, and scores.
-- Google Gemini/LangChain generates interview setup and evaluates answers.
-- Sarvam provides speech-to-text and text-to-speech.
-- Cloudinary stores uploaded resume documents.
+## Quick Start (For Contributors & Forkers)
 
-Candidate flow: sign up and log in → browse a job → submit a PDF → backend extracts resume text and generates interview questions → browser joins a protected Socket.IO session → speech and answers are processed and saved.
+1. Install dependencies:
 
-## Requirements
+   ```sh
+   npm install
+   ```
 
-- Node.js 20 or newer
-- MongoDB instance
-- Google Gemini API key
-- Sarvam API key
-- Cloudinary account
+2. Configure your environment (`GEMINI_API_KEY` is the only required key):
 
-These external services may incur charges and process personal information. Review their terms, data retention, and regional processing options before use.
+   ```sh
+   cp .env.example .env
+   ```
 
-## Local development
+   Set `GEMINI_API_KEY` in `.env` (or in your hosting environment secrets). Optionally set `SARVAM_API_KEY` for Sarvam neural voice TTS/STT.
 
-```sh
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env
-cd backend && npm ci
-cd ../frontend && npm ci
-```
+3. Run in development or production:
 
-Fill in backend credentials in `backend/.env`, then run the API and frontend in separate terminals:
+   ```sh
+   npm run dev
+   ```
 
-```sh
-cd backend && npm run dev
-cd frontend && npm run dev
-```
+   Open `http://localhost:3000`, click **Start Practice**, supply a Job Description and Resume PDF, and begin your interview.
 
-The API defaults to `http://localhost:30000`; Vite defaults to `http://localhost:5173`.
+## Scripts
 
-## Configuration
-
-See `backend/.env.example` and `frontend/.env.example`. Backend secrets are server-side only. Variables prefixed with `VITE_` are embedded into the public browser bundle and must never contain secrets.
-
-For production, set a unique `JWT_SECRET` of at least 32 characters, set `NODE_ENV=production`, configure `CORS_ORIGINS` with exact trusted origins, and use managed secrets rather than committed env files.
-
-## Available scripts
-
-Backend: `npm run dev`, `npm run build`, `npm start`. The backend test command is not yet a meaningful automated suite.
-
-Frontend: `npm run dev`, `npm run build`, `npm run lint`, `npm run preview`.
-
-## Security and privacy limitations
-
-The software is experimental. Do not use it to make employment decisions without appropriate human review, fairness assessment, consent, and legal review. The current AI scoring is not validated for hiring decisions. Resume text, audio, transcripts, and scores are sensitive personal data; retention and deletion workflows are incomplete. Recruiter account provisioning is not implemented as a secure product flow.
-
-Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). See [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes.
+- `npm run dev` — Builds the frontend and starts the Express + Socket.IO server on port `3000`
+- `npm run build` — Type-checks and builds both `frontend` and `backend`
+- `npm run lint` — Runs ESLint across the frontend workspace
 
 ## License
 
